@@ -1,0 +1,85 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9f3758f8f58fdef43803eb9be1df0608, type: 3}
+  m_Name: PhotonServerSettings
+  m_EditorClassIdentifier: 
+  AppSettings:
+    AppIdRealtime: 0fb0d588-454e-4417-9b28-5b7ba2a637f4
+    AppIdFusion: 
+    AppIdChat: 
+    AppIdVoice: 
+    AppVersion: 
+    UseNameServer: 1
+    FixedRegion: 
+    Server: 
+    Port: 0
+    ProxyServer: 
+    Protocol: 0
+    EnableProtocolFallback: 1
+    AuthMode: 0
+    EnableLobbyStatistics: 0
+    NetworkLogging: 1
+  DevRegion: asia
+  PunLogging: 0
+  EnableSupportLogger: 0
+  RunInBackground: 1
+  StartInOfflineMode: 0
+  RpcList:
+  - ClickRpc
+  - DestroyRpc
+  - DestroySpaceship
+  - Fire
+  - RespawnSpaceship
+  - RPC_Shoot
+  - RPC_StopShooting
+  - Shoot
+  - StopShooting
+  - StartShooting
+  - StartGathering
+  - UpdateResourceAmount
+  - UpdateResourceNode
+  - UpdateWarehouseResources
+  - PlaceBuilding
+  - SpendResources
+  - DeductResourcesFromWarehouse
+  - SyncBuild
+  - SyncDestroy
+  - OnConstructionComplete
+  - OnDestroyBuilding
+  - OnRepair
+  - SyncDamage
+  - OnFire
+  - RequestAddResources
+  - RequestSpendResources
+  - RPC_TriggerDefeat
+  - RPC_TriggerVictory
+  - RPC_SpawnProjectile
+  - RPC_TakeDamage
+  - RPC_RegisterObstacle
+  - RPC_RequestBuild
+  - RPC_RequestDestroy
+  - RPC_SetHP
+  - RPC_UnregisterObstacle
+  - FireAtTargetRPC
+  - RPC_FireFX
+  - RPC_RequestRegisterObstacle
+  - RPC_RequestUnregisterObstacle
+  - RPC_RequestTakeDamage
+  - SyncPosition
+  - RPC_SetAppearance
+  - UpdateResourceNodeAndDeactivate
+  - RPC_GrantAndUpdate
+  - RPC_RequestHarvest
+  - RPC_SetWarehouseTotal
+  DisableAutoOpenWizard: 1
+  ShowSettings: 0
+  DevRegionSetOnce: 1

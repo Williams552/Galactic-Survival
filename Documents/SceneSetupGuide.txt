@@ -1,0 +1,155 @@
+=== HƯỚNG DẪN NGẮN: CẤU TRÚC CODE & SETUP SCENE MỚI ===
+
+1. MỤC ĐÍCH
+Tài liệu này tóm tắt cấu trúc thư mục Scripts và cách đặt các Manager / System trong một Scene gameplay mới để chạy được vòng lặp: Spawn wave -> Enemy pathfinding -> Combat -> UI cập nhật qua Event Channels.
+
+2. CẤU TRÚC THƯ MỤC CHÍNH (Assets/Scripts)
+- Core/
+  + BaseSingleton.cs, BaseSingletonPun.cs: Singleton cơ bản.
+  + GameManager.cs: Trạng thái game (MainMenu, Playing, Victory, Defeat).
+  + AudioService.cs: Phát SFX (centralized).
+  + Events/ (có thể đã gộp vào Systems/Events nếu dọn dẹp)
+- Data/
+  + Waves/: WaveData.cs, WaveSet.cs (SO cấu hình waves)
+  + EnemyData.cs, BuildingData.cs, ProjectileData.cs (SO khác)
+- Gameplay/
+  + Player/: PlayerMovement, PlayerShooting, PlayerInventory, PlayerHealthManager
+  + Enemies/: Enemy, EnemyDummy (test)
+  + Buildings/: Building, BaseBuildingManager, BuildingUIManager, BuildingRegistry, Base
+  + Combat/: Bullet, Projectile, Turret, TurretProjectile
+  + Spawning/: SpawnPoint (điều khiển waves) (+ WaveUIController nếu tách UI)
+- Systems/
+  + Pathfinding/: PathfindingManager, AStarPathfinding, AStarPathfindingWithCache, Node, PriorityQueue
+  + Pooling/: ObjectPool, BulletPool
+  + Resource/: Warehouse, ResourceNode
+  + Events/: ResourceChangedEvent, HealthChangedEvent, WaveProgressEvent, EventChannelSO, EventBase (placeholder)
+- UI/
+  + HUDManager.cs (lắng nghe event channels)
+- Networking/
+  + AutoConnectPhoton.cs
+- Cameras/
+  + CameraController, CameraFollow
+- Misc/
+  + (Script chưa phân loại)
+
+3. CÁC MANAGER CHÍNH & TRÁCH NHIỆM
+- GameManager: Quản lý state, chuyển về menu, Victory/Defeat.
+- AudioService: Phát âm thanh (ưu tiên dùng thay vì mỗi script giữ AudioSource riêng).
+- PathfindingManager: Duy trì đường đi spawn -> base, cập nhật khi obstacle thay đổi.
+- BuildingRegistry: Danh sách công trình đang tồn tại (dùng tra cứu thay vì FindObjects mỗi lần).
+- Warehouse: Lưu tài nguyên chung (đồng bộ Photon nếu multiplayer).
+- BulletPool / ObjectPool: Tái sử dụng đạn / object khác.
+- SpawnPoint: Điều khiển luồng Wave (đọc WaveSet SO, sinh enemy, raise wave progress).
+- HUDManager: Lắng nghe các Event SO để cập nhật UI (inventory, warehouse, health, wave).
+- Event Channels (ScriptableObject): ResourceChangedEvent, HealthChangedEvent, WaveProgressEvent.
+
+4. THỨ TỰ SETUP MỘT SCENE GAMEPLAY MỚI (TỐI GIẢN)
+A. Chuẩn bị Asset ScriptableObject
+  1) Tạo WaveSet (Right click -> Create -> Waves -> WaveSet) + tạo các WaveData nếu cần.
+  2) Tạo các Event SO:
+     - ResourceChangedEvent (2 bản: InventoryChangedEvent, WarehouseChangedEvent nếu muốn tách) hoặc dùng 1.
+     - HealthChangedEvent
+     - WaveProgressEvent
+B. Tạo Hierarchy Gợi Ý
+  - _Managers (Empty)
+    + GameManager (gắn GameManager.cs)
+    + AudioService (AudioService.cs)
+    + EventChannels (Empty chỉ để kéo các SO vào tham khảo – tuỳ chọn)
+  - Systems
+    + Pathfinding
+      * Grid (Unity Grid)
+      * Tilemap (nếu dùng chặn đường)
+      * PathfindingManager (tham chiếu Grid, Tilemap, SpawnPoint, Base)
+    + Pooling
+      * BulletPool (gán Bullet prefab + size)
+    + Resource
+      * Warehouse (Collider2D isTrigger + script Warehouse)
+    + Registry
+      * BuildingRegistry
+  - Gameplay
+    + Base (object có script Base.cs – mục tiêu của enemy)
+    + SpawnPoint (SpawnPoint.cs, tham chiếu WaveSet, PathfindingManager, Base, WaveUIController/HUD nếu cần)
+    + Player
+      * PlayerRoot (Movement, Shooting, Inventory, HealthManager; firePoint child)
+  - UI
+    + Canvas
+      * HUDManager (tham chiếu TextMeshPro elements + Image health bar + gán Event SO)
+      * WaveUIController (nếu tách riêng)
+  - Cameras
+    + Main Camera (CameraFollow/CameraController)
+
+C. Gán Tham Chiếu / Inspector
+  1) HUDManager:
+     - inventoryChangedEvent -> InventoryChangedEvent SO
+     - warehouseChangedEvent -> WarehouseChangedEvent SO
+     - healthChangedEvent -> HealthChangedEvent SO
+     - waveProgressEvent -> WaveProgressEvent SO
+  2) PlayerInventory: inventoryChangedEvent -> InventoryChangedEvent
+  3) Warehouse: warehouseChangedEvent -> WarehouseChangedEvent
+  4) PlayerHealthManager: healthChangedEvent -> HealthChangedEvent
+  5) SpawnPoint: waveProgressEvent -> WaveProgressEvent, waveSet -> WaveSet SO, pathfindingManager, targetBase
+  6) PathfindingManager: grid, tilemap, spawnPoint, basePoint (Transform Base)
+  7) BulletPool: bulletPrefab, poolSize
+  8) Enemy prefab: EnemyData, pathfindingManager (có thể gán runtime), layer masks (Environment / Building)
+  9) Turret / Building prefabs: BuildingData, AudioService optional (nếu không dùng global PlaySFX)
+
+D. Layer / Tag Cần
+  - Layer: Player, Enemy, Building, Environment (phù hợp raycast & pathfinding), Projectile nếu cần.
+  - Tag: Player (PlayerInventory chuyển tài nguyên vào Warehouse qua trigger), Enemy (nếu dùng detect), Base.
+
+E. Sự kiện & Luồng
+  - Player nhặt tài nguyên -> PlayerInventory.AddResource() -> Raise inventoryChangedEvent -> HUDManager cập nhật.
+  - Player vào Warehouse trigger -> Warehouse RPC cập nhật -> Raise warehouseChangedEvent -> HUDManager cập nhật.
+  - Player bị damage -> PlayerHealthManager -> Raise healthChangedEvent -> HUDManager cập nhật thanh máu.
+  - SpawnPoint bắt đầu wave -> Raise waveProgressEvent (waveIndex, remaining) -> HUD/ WaveUI hiển thị.
+  - Enemy phá obstacle (building) -> Building Destroy -> PathfindingManager cập nhật path & Enemy lắng nghe.
+
+5. CHECKLIST KIỂM TRA NHANH
+[ ] GameManager xuất hiện 1 lần (DontDestroyOnLoad=true sau chạy)
+[ ] AudioService tồn tại & phát được 1 SFX test
+[ ] HUDManager có đủ 4 Event SO tham chiếu
+[ ] BulletPool hoạt động: bắn > poolSize không lỗi
+[ ] SpawnPoint sinh đúng số enemy của wave 1
+[ ] WaveProgress log / HUD cập nhật đúng
+[ ] Enemy tìm đường đến Base (path không null)
+[ ] Resource nhặt và chuyển kho cập nhật HUD
+[ ] Player mất máu -> thanh máu đổi
+
+6. LỖI PHỔ BIẾN
+- MissingReferenceException với Event SO: quên gán vào HUD hoặc script nguồn.
+- Enemy đứng yên: PathfindingManager thiếu grid/tilemap hoặc obstacles sai layer.
+- UI không cập nhật: Chưa Raise sự kiện (xem console log OnEvent null?).
+- Đạn không bay: FirePoint thiếu / Rigidbody2D trên Bullet prefab.
+
+7. MỞ RỘNG (TÙY CHỌN)
+- Thêm ObjectPoolManager gom nhiều pool.
+- Thêm Assembly Definition tách layer phụ thuộc.
+- Thêm WaveUIController riêng lắng nghe WaveProgressEvent.
+- Tách Health thành HealthComponent dùng chung Enemy/Player/Building.
+
+8. SƠ ĐỒ HIERARCHY MẪU (RÚT GỌN)
+Systems/
+  Pathfinding/
+    Grid
+    Tilemap
+    PathfindingManager
+  Pooling/
+    BulletPool
+  Resource/
+    Warehouse
+  Registry/
+    BuildingRegistry
+_Managers/
+  GameManager
+  AudioService
+Gameplay/
+  Base
+  SpawnPoint
+  PlayerRoot
+UI/
+  Canvas
+    HUDManager
+Cameras/
+  Main Camera
+
+== KẾT THÚC ==

@@ -1,0 +1,181 @@
+BUILDING SYSTEM MODULE HÓA - KẾ HOẠCH REFACTOR (DRAFT)
+=====================================================
+
+MỤC TIÊU
+--------
+Loại bỏ sự phình to của lớp kế thừa `Building` và giảm ràng buộc giữa các hành vi (bắn, sản xuất, aura, nâng cấp...). Tạo cấu trúc module linh hoạt, dễ mở rộng, dễ test và thân thiện với multiplayer (Master authority + sync selective).
+
+TÌNH TRẠNG HIỆN TẠI
+--------------------
+1. `Building` quản lý: xây dựng (construction coroutine), HP, phá huỷ, âm thanh, event global.
+2. `Turret` kế thừa và thêm logic tìm mục tiêu + bắn (đã chuyển sang hitscan Master-side).
+3. Sắp tới có thể thêm công trình tạo tài nguyên, buff, làm chậm... => nguy cơ “God class”.
+
+ĐỊNH HƯỚNG KIẾN TRÚC MỚI
+-------------------------
+Composition: Mỗi prefab sẽ gồm các module thuần trách nhiệm.
+
+1. Core bắt buộc: BuildingCore
+   - Trách nhiệm: HP, trạng thái xây dựng (construction), phá huỷ, raise events.
+   - Trường: maxHP, currentHP, isConstructed, constructionTime, audio refs.
+   - Sự kiện: OnConstructed, OnDamaged, OnDestroyed, OnHPChanged.
+   - Giao diện công khai: TakeDamage(int), Repair(), Upgrade(), IsConstructed, CurrentHP, GridPosition.
+   - Multiplayer: Master-only damage -> RPC sync HP.
+
+2. ObstacleModule
+   - Trách nhiệm: đăng ký / hủy đăng ký chướng ngại vật với PathfindingManager.
+   - Subscribes: OnConstructed (Add), OnDestroyed (Remove).
+   - Dữ liệu: blockingLevel, gridPosition (tham chiếu từ Core / set qua setter).
+
+3. AttackModule
+   - Trách nhiệm: tìm mục tiêu, kiểm tra LOS, bắn.
+   - Input: range, fireRate, damage (từ ScriptableObject hoặc override cục bộ).
+   - Tách nhỏ nội bộ (nếu cần): TargetSelector, FiringStrategy.
+   - Multiplayer: chỉ Master chạy Update + bắn -> gửi damage qua IDamageable (Master authoritative) hoặc RPC yêu cầu owner.
+   - Có thể hỗ trợ 2 mode: HitScan / ProjectileSpawner.
+
+4. ProjectileSpawner (tuỳ chọn nếu quay lại dùng đạn)
+   - Nhận request bắn từ AttackModule.
+   - Pooling + Photon instantiate (nếu cần sync quỹ đạo) hoặc master-simulated (chỉ sync hit).
+
+5. ProductionModule
+   - Trách nhiệm: tick định kỳ, cộng tài nguyên vào Warehouse (Master-only).
+   - Thuộc tính: productionInterval, amountPerTick.
+   - Subscribes: OnConstructed (start), OnDestroyed (stop).
+
+6. AuraModule
+   - Trách nhiệm: buff/hồi máu/tăng sát thương cho entities trong bán kính.
+   - Quét collider định kỳ hoặc sử dụng trigger stay (master-only logic + client visual).
+
+7. UpgradeModule (nếu upgrade phức tạp)
+   - Trách nhiệm: quản lý cấp độ, tính toán chỉ số sau nâng cấp, phát sự kiện UI.
+   - Kết hợp với AttackModule / ProductionModule bằng cách raise OnStatsChanged.
+
+8. AudioFXModule (nếu muốn tách âm thanh ra hoàn toàn)
+   - Nghe OnConstructed, OnDestroyed, OnAttackFired để phát SFX qua AudioService.
+
+SCRIPTABLE OBJECTS
+------------------
+`BuildingData` tách thêm nhóm block:
+  - Core: name, maxHP, constructionTime, cost.
+  - Combat: range, fireRate, damage, projectilePrefabRef(optional), allowProjectile.
+  - Production: producesResource (bool), amountPerTick, interval.
+  - Aura: auraRadius, auraType, auraValue.
+
+INTERFACES
+----------
+1. IBuildingCore (cấp cho module khác):
+   - int CurrentHP { get; }
+   - int MaxHP { get; }
+   - bool IsConstructed { get; }
+   - Vector3Int GridPosition { get; }
+   - Transform transform { get; }
+   - event Action<IBuildingCore> OnDestroyed;
+
+2. ITargetProvider (nếu trích target scan riêng)
+   - Transform AcquireTarget(float range, LayerMask mask);
+
+3. IAttackStrategy
+   - void Tick(float dt);
+   - Có thể cấy vào AttackModule.
+
+VÒNG ĐỜI PREFAB
+---------------
+1. Photon Instantiate prefab (đã có BuildingCore + các module khác).
+2. Awake: BuildingCore đăng ký module (hoặc module tìm Core bằng GetComponent<BuildingCore>).
+3. Start: BuildingCore chạy coroutine xây dựng.
+4. Khi hoàn tất: Raise OnConstructed.
+5. Modules phản ứng (Obstacle add, Attack enable, Production start...).
+6. Damage: Master gọi Core.TakeDamage -> sync HP -> OnDestroyed nếu <=0.
+7. Modules cleanup (Obstacle remove, stop coroutines, spawn destroy FX...).
+
+MULTIPLAYER CHI TIẾT
+--------------------
+Authority: Master-only logic cho Attack/Production/Aura để tránh nhân bản.
+Sync HP: RPC_SetHP (giữ như hiện tại) hoặc IPunObservable (nếu update nhiều).
+Late join: AllBuffered RPC xây dựng + upgrade + thay đổi trạng thái (có thể đóng gói state snapshot trong OnPlayerEnteredRoom nếu phức tạp).
+
+TỪ KẾ THỪA -> COMPOSITION
+--------------------------
+Refactor dần, không Big Bang:
+  Bước 1: Đổi `Building` thành `BuildingCore` (hoặc giữ tên, nhưng code thu gọn).
+  Bước 2: Di chuyển logic turret (scan + fire) sang AttackModule (Turret dùng composition).
+  Bước 3: Thêm ObstacleModule tách khỏi Core (Core chỉ raise sự kiện).
+  Bước 4: Kiểm tra prefab khác -> bổ sung module khi cần.
+  Bước 5: Xóa các field dư/âm thanh đặc thù khỏi Core (nếu tách AudioFXModule).
+
+SKELETON CODE MẪU
+------------------
+// BuildingCore.cs
+public class BuildingCore : MonoBehaviourPun {
+    public BuildingData data;
+    public int CurrentHP { get; private set; }
+    public bool IsConstructed { get; private set; }
+    public Vector3Int GridPosition { get; set; }
+    public event Action<BuildingCore> OnConstructed, OnDestroyed, OnHPChanged;
+    IEnumerator Start() { yield return StartCoroutine(ConstructRoutine()); }
+    IEnumerator ConstructRoutine() { /* set alpha 0.5 -> wait -> finalize */ }
+    public void TakeDamage(int dmg) { /* Master-only mutate + RPC */ }
+    public void RepairFull() { /* ... */ }
+    void DestroySelf() { OnDestroyed?.Invoke(this); PhotonNetwork.Destroy(gameObject); }
+}
+
+// AttackModule.cs
+public class AttackModule : MonoBehaviour {
+    BuildingCore core; float cd; Transform target;
+    void Awake(){ core = GetComponent<BuildingCore>(); }
+    void OnEnable(){ core.OnConstructed += EnableAttack; }
+    void OnDisable(){ core.OnConstructed -= EnableAttack; }
+    void EnableAttack(BuildingCore c){ enabled = true; }
+    void Update(){ if(!PhotonNetwork.IsMasterClient || !core.IsConstructed) return; cd -= Time.deltaTime; if(target==null||!Valid(target)) target=FindTarget(); if(target && cd<=0){ Fire(target); cd = 1f/core.data.fireRate; } }
+    void Fire(Transform t){ var dmg = core.data.damage; var d = t.GetComponent<IDamageable>(); if(d!=null) d.TakeDamage(dmg); }
+}
+
+// ObstacleModule.cs
+public class ObstacleModule : MonoBehaviour { BuildingCore core; void Awake(){ core=GetComponent<BuildingCore>(); core.OnConstructed+=Register; core.OnDestroyed+=Unregister; } void Register(BuildingCore c){ PathfindingManager.Instance.Add(...); } void Unregister(BuildingCore c){ PathfindingManager.Instance.Remove(...); } }
+
+LỢI ÍCH ĐO LƯỜNG
+-----------------
+- Thêm loại công trình mới không sửa code cũ (Open/Closed Principle).
+- Giảm merge conflict khi nhiều dev chạm vào hệ thống công trình.
+- Test tách module: AttackModule có thể mock ITargetProvider.
+- Dễ tối ưu: Chuyển nhiều AttackModule sang 1 hệ thống ECS style sau này.
+
+CHI PHÍ / RỦI RO
+----------------
+- Refactor chạm nhiều prefab (phải re-wire components).
+- Tạm thời duplicate sự kiện nếu không dọn triệt để.
+- Cần quy ước naming & folder rõ ràng.
+
+KẾ HOẠCH ƯU TIÊN (SPRINT)
+-------------------------
+Sprint 1 (1 ngày): Tạo BuildingCore + AttackModule, chuyển Turret.
+Sprint 2 (1 ngày): ObstacleModule + gỡ code pathfinding khỏi core cũ.
+Sprint 3 (0.5 ngày): ProductionModule (nếu cần ngay) + test sync.
+Sprint 4 (0.5 ngày): AudioFXModule + dọn bớt logic âm thanh khỏi core.
+Sprint 5: Cleanup cuối + tài liệu hoá.
+
+ROLLBACK STRATEGY
+-----------------
+Giữ nguyên prefab cũ (duplicate) cho tới khi turret mới chạy ổn trên 2 client -> sau đó xoá dần.
+
+CHECKLIST KHI HOÀN THÀNH
+------------------------
+[ ] Turret chạy bình thường (Master + client spectator) không duplicate bắn.
+[ ] Destroy sync + obstacle remove chính xác.
+[ ] HP sync không jitter.
+[ ] Resource build logic không đổi.
+[ ] Late join thấy đúng mọi building.
+[ ] Không còn field thừa trong Core gắn riêng cho 1 loại module.
+
+GHI CHÚ PHÁT TRIỂN
+------------------
+- Module nên dùng [DefaultExecutionOrder] nếu cần chắc chắn chạy sau core.
+- Tránh tìm đối tượng toàn cục mỗi frame; cache singleton.
+- Có thể chuyển target scan sang Physics2D.OverlapCircleNonAlloc để giảm GC.
+
+KẾT LUẬN
+--------
+Mô hình composition sẽ giảm dần rủi ro phình to và dễ mở rộng gameplay. Bắt đầu nhỏ với Turret trước là bước an toàn rồi nhân rộng.
+
+-- EOF --

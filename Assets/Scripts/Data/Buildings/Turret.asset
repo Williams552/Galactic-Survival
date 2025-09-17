@@ -1,0 +1,27 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9dc5e958d28e70f43ba9a9372e74dadb, type: 3}
+  m_Name: Turret
+  m_EditorClassIdentifier: 
+  buildingName: Turret
+  cost: 20
+  maxHP: 50
+  repairCost: 10
+  upgradeCost: 20
+  upgradeHPIncrease: 50
+  constructionTime: 0
+  range: 5
+  fireRate: 1
+  blockingLevel: 200
+  damage: 20
+  allowProjectile: 1
+  projectilePrefabRef: {fileID: 3164249318876854293, guid: e29b01599e26b034881dda2077638e63, type: 3}

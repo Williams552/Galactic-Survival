@@ -1,0 +1,142 @@
+Đề xuất tái tổ chức mã nguồn (Refactor Plan)
+=========================================
+Mục tiêu:
+- Dễ tìm kiếm & bảo trì.
+- Giảm phụ thuộc vòng (circular dependencies).
+- Phân tách rõ: Gameplay, UI, Data (ScriptableObjects), Networking (Photon), Systems (Pathfinding, Pooling), Entities.
+- Chuẩn hóa đặt tên & trách nhiệm từng script.
+
+Cấu trúc thư mục đề xuất (Assets/Scripts):
+- Core/
+  - Extensions/ (Helper, static util)
+  - Services/ (Singleton: AudioService, SceneLoader, ObjectPoolManager)
+  - Events/ (GameEvents.cs, EventChannels)
+- Data/
+  - Buildings/ (BuildingData *.asset + script SO)
+  - Enemies/
+  - Projectiles/
+  - Waves/ (WaveSet, WaveDefinition nếu tách khỏi SpawnPoint)
+- Gameplay/
+  - Player/
+    - PlayerMovement.cs
+    - PlayerShooting.cs
+    - PlayerHealthManager.cs
+    - PlayerInventory.cs
+  - Enemies/
+    - Enemy.cs
+    - EnemyAI/*.cs (nếu tách hành vi: Movement, Combat)
+  - Buildings/
+    - Building.cs
+    - Turret.cs
+    - Base.cs
+    - Construction/*.cs (Upgrade, Repair logic nếu muốn tách)
+  - Combat/
+    - Projectile.cs
+    - TurretProjectile.cs
+    - Bullet.cs
+  - Spawning/
+    - SpawnPoint.cs
+    - WaveController.cs (nếu tách logic hiển thị + tiến độ)
+- Systems/
+  - Pathfinding/
+    - PathfindingManager.cs
+    - AStarPathfinding.cs
+    - AStarPathfindingWithCache.cs
+    - Node.cs
+    - PriorityQueue.cs
+  - Pooling/
+    - BulletPool.cs
+    - (GenericObjectPool.cs – có thể thêm)
+  - Resource/
+    - ResourceNode.cs
+    - Warehouse.cs
+  - BuildingPlacement/
+    - BaseBuildingManager.cs
+    - BuildingUIManager.cs
+- UI/
+  - HUD/
+    - HUDManager.cs
+  - Screens/
+    - WinScreenController.cs
+    - MainMenuUI.cs (nếu thêm)
+  - Widgets/
+    - HealthBarController.cs (nếu tách khỏi HUDManager)
+- Networking/
+  - Photon/
+    - AutoConnectPhoton.cs
+    - NetworkPlayerSpawner.cs (nếu tách spawn)
+    - RPC/ (Các script chuyên chứa RPC tách bớt khỏi logic gameplay)
+- Cameras/
+  - CameraController.cs
+  - CameraFollow.cs
+
+Chỉnh sửa nên làm:
+1. Tách Wave nội tại trong SpawnPoint thành ScriptableObject (WaveData) + WaveSet để dễ chỉnh & reuse.
+2. Tách logic UI khỏi SpawnPoint (đưa cập nhật wave vào WaveUIController).
+3. Thêm GameManager.cs (quản lý trạng thái: MainMenu, Playing, Victory, Defeat) – WinGame() gọi qua GameManager.
+4. Chuẩn hóa Singleton: tạo BaseSingleton<T> tránh lặp mã (HUDManager, Warehouse, PlayerInventory, BulletPool...).
+5. Thêm interface:
+   - IDamageable (Player, Building, Enemy triển khai) -> Giảm trùng code TakeDamage.
+   - IAttackBehavior (turret/enemy tách hành vi).
+6. Xử lý âm thanh: AudioService duy nhất, thay vì mỗi script tự giữ AudioSource (trừ âm thanh 3D positional).
+7. Pathfinding: gom AStarPathfinding & AStarPathfindingWithCache (dùng Strategy pattern: IPathfindingAlgorithm).
+8. Pooling: Tổng quát hóa BulletPool -> ObjectPool<T> hoặc ObjectPool (dùng prefab key).
+9. Giảm coupling:
+   - Enemy không trực tiếp truy cập Building list qua PathfindingManager nếu có thể – tạo BuildingRegistry.
+   - SpawnPoint không load scene trực tiếp: gọi GameManager.RequestReturnToMenu().
+10. UI cập nhật qua Event Channel (SO):
+    - ResourceChangedEvent -> HUDManager lắng nghe.
+    - HealthChangedEvent.
+    - WaveProgressEvent.
+
+Assembly Definition (.asmdef) đề xuất:
+- Scripts.Core.asmdef (Core, Events, Services)
+- Scripts.Data.asmdef (Chỉ SO, không phụ thuộc Gameplay)
+- Scripts.Systems.asmdef (Pathfinding, Pooling) – phụ thuộc Core, Data
+- Scripts.Gameplay.asmdef (Player, Enemy, Buildings) – phụ thuộc Systems, Data
+- Scripts.UI.asmdef (HUD, Screens) – phụ thuộc Core, Data, Gameplay (hạn chế)
+- Scripts.Networking.asmdef (Photon) – phụ thuộc Gameplay, Core
+
+Quy tắc phụ thuộc (hướng mũi tên):
+Data -> (không phụ thuộc ai)
+Core -> Data (đọc SO)
+Systems -> Core + Data
+Gameplay -> Systems + Data + Core
+Networking -> Gameplay + Core
+UI -> Core + Data (+ Gameplay chỉ khi cần readonly)
+
+Đặt tên & coding style:
+- Tránh viết tắt sai: PlayerMoverment => PlayerMovement.
+- Private field: _camelCase (ví dụ: _currentHP).
+- SerializeField private thay vì public (trừ khi cần truy cập runtime).
+- Dùng PascalCase cho phương thức & class.
+
+Logic cải tiến nhỏ:
+- Enemy: chia MoveAlongPath(), AcquireTarget(), AttackTarget().
+- Building: tách ConstructionState, HealthComponent.
+- Turret: thêm LayerMask filter & cooldown manager riêng.
+- HUDManager: tách thành nhiều component chuyên trách (InventoryHUD, HealthHUD). 
+
+Kiểm thử & an toàn refactor:
+1. Tạo nhánh git: refactor/structure-reorg.
+2. Di chuyển từng nhóm folder + cập nhật namespace (nếu dùng).
+3. Chạy tìm kiếm tham chiếu các Singleton để thay bằng BaseSingleton.
+4. Thêm test runtime nhẹ (Editor script hoặc PlayMode test) kiểm tra:
+   - Spawn waves.
+   - Enemy path valid.
+   - Resource add/transfer.
+   - Build & destroy building.
+
+Ưu tiên thực hiện theo thứ tự:
+(1) Đổi tên sai + gom thư mục.
+(2) Introduce BaseSingleton & IDamageable.
+(3) Tách WaveData + GameManager.
+(4) Refactor Pool + Pathfinding Strategy.
+(5) Sự kiện hóa UI.
+
+Có thể mở rộng sau:
+- Save/Load hệ thống (Scriptable Save).
+- ECS/DOTS cho pathfinding hàng loạt.
+- Jobified A*.
+
+Hết kế hoạch.

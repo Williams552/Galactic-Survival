@@ -1,0 +1,73 @@
+Project: Galactic Survival - Techniques & Design Patterns
+
+This document lists notable techniques, architecture choices and design patterns used across the codebase.
+
+1. Component-based architecture
+- Unity standard: game behaviours broken into small, reusable MonoBehaviour components (Enemy, Building, Turret, Player, etc.).
+Reason: Giảm phụ thuộc, dễ thay thế/tái sử dụng từng chức năng và hỗ trợ mở rộng nhanh mà không sửa code lõi.
+
+2. ScriptableObject data-driven design
+- Data containers for game configuration: `EnemyData`, `ProjectileData`, `WaveData`, `WaveSet`, etc. Allows designers to tweak values without code changes.
+Reason: Cho phép cân bằng game và thay đổi thông số không cần build lại, giảm lỗi hard-code.
+
+3. Event channel (ScriptableObject) / Observer pattern
+- ScriptableObject events (e.g., `ResourceChangedEvent`, `WaveProgressEvent`) used as event channels to decouple sender and listeners (UI, systems).
+Reason: Giảm coupling giữa hệ thống gameplay và UI, dễ thêm/bớt listener mà không sửa code nguồn.
+
+4. Singleton pattern (BaseSingleton)
+- Central managers use a lightweight singleton pattern for global access (e.g., `BulletPool.Instance`, `GameManager.Instance`, `AudioService.Instance`).
+Reason: Truy cập nhanh tài nguyên toàn cục, giảm boilerplate truyền tham chiếu — dùng có kiểm soát để tránh lạm dụng.
+
+5. Object Pooling
+- `BulletPool` and pooled projectile workflow to avoid frequent Instantiate/Destroy and reduce GC pressure.
+Reason: Tối ưu hiệu năng runtime, tránh spike GC, quan trọng với nhiều projectile đồng thời.
+
+6. Inheritance / Strategy-like polymorphism for projectiles
+- `BaseProjectile` with concrete implementations (`StraightProjectile`, `HomingProjectile`) provides interchangeable projectile behaviour.
+Reason: Dễ thêm kiểu đạn mới mà không chạm vào code gọi bắn, chuẩn hóa vòng đời & Init.
+
+7. Factory / Editor tooling for prefab creation
+- `EnemyPrefabCreator`, `EnemyContextMenu` automate and standardize prefab creation (editor-time factory pattern).
+Reason: Giảm lỗi thủ công, tăng tốc quy trình nội bộ và đảm bảo consistency giữa prefab.
+
+8. Pathfinding separation / A* pathfinding
+- `PathfindingManager` centralizes path calculation (A*), exposes path updates and caches, enemies subscribe to updates rather than each computing their own path.
+Reason: Giảm số lần tính path lặp lại, tối ưu CPU khi có nhiều enemy và cho phép đổi thuật toán dễ dàng.
+
+9. Event-driven UI and separation of concerns
+- UI controllers (e.g., `WaveUIController`, HUD managers) subscribe to event channels instead of polling game state.
+Reason: Tránh polling tốn chi phí, UI phản ứng tức thì và dễ test logic.
+
+10. Dependency via Inspector / Manual wiring
+- Dependencies (references to managers, prefabs, data objects) are injected through the Inspector rather than hard-coded construction.
+Reason: Linh hoạt cấu hình từng scene/prefab và hỗ trợ variant mà không sửa code.
+
+11. Graceful fallback and compatibility layering
+- New systems (pooled `BaseProjectile`) coexist with legacy `Projectile` via runtime detection and fallbacks to keep compatibility with older prefabs.
+Reason: Cho phép chuyển đổi dần, tránh gián đoạn khi refactor lớn.
+
+12. Photon PUN2 integration (network-aware instantiation)
+- `AutoConnectPhoton` and PhotonNetwork.Instantiate used to spawn networked player prefabs; awareness of Resources path requirements.
+Reason: Đồng bộ trạng thái người chơi giữa client nhanh, giảm code mạng tùy biến cần tự viết.
+
+13. Editor-time validation and tooling
+- Custom editor (`BaseProjectileEditor`) and prefab creator scripts to make authoring faster and reduce errors.
+Reason: Phát hiện lỗi sớm trước runtime, tăng tốc workflow content.
+
+14. Defensive programming / event unsubscribe
+- Components register/unregister to static events and delegate callbacks (`OnDestroy` unsubscribes) to avoid leaks and null references.
+Reason: Ngăn memory leak và exception khó truy vết khi object bị destroy.
+
+15. Resource & performance considerations
+- Use of pooled projectiles, reduced per-frame pathfinding work, and centralized path updates to lower CPU overhead.
+Reason: Bảo đảm game mượt khi scale số lượng entity lớn.
+
+16. Modularity and composition
+- Systems are decoupled (pathfinding, spawning, projectiles, UI, audio), enabling swapping or iterating on implementations.
+Reason: Dễ mở rộng hoặc thay thế một module mà không ảnh hưởng hệ thống khác.
+
+Notes / Next ideas
+- Consider Flow Field pathfinding for very large numbers of units (Mindustry-style) to further optimize global enemy movement.
+- Consider adding validation rules (editor) to detect missing `ProjectileData` on prefabs automatically.
+
+Generated: (automated) - stored in Documents/PROJECT_TECHNIQUES_AND_PATTERNS.txt
